@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Bean, Bot, Loader2, X, PlusCircle, AlertCircle } from 'lucide-react';
+import { Bean, Bot, Loader2, X, PlusCircle, AlertCircle, Replace } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
@@ -11,11 +11,19 @@ import {
   type PersonalAllergyGuardianInput,
   type PersonalAllergyGuardianOutput,
 } from '@/ai/flows/personal-allergy-guardian';
+import { suggestIngredientSubstitution, type SubstitutionInput, type SubstitutionOutput } from '@/ai/flows/substitution-copilot';
 import { AnalysisDisplay } from '@/components/analysis-display';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 
 function AllergyWarning({ analysis }: { analysis: PersonalAllergyGuardianOutput }) {
   if (analysis.overall_safety_verdict.safe_to_eat) {
@@ -33,6 +41,76 @@ function AllergyWarning({ analysis }: { analysis: PersonalAllergyGuardianOutput 
   );
 }
 
+function SubstitutionDialog({ open, setOpen, substitutionResult, loading, error }: { open: boolean, setOpen: (open: boolean) => void, substitutionResult: SubstitutionOutput | null, loading: boolean, error: string | null }) {
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Ingredient Substitution Co-Pilot</DialogTitle>
+          <DialogDescription>
+            AI-powered suggestions for ingredient alternatives.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="max-h-[70vh] overflow-y-auto p-1 pr-4">
+          {loading && (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+          )}
+          {error && (
+             <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Substitution Failed</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          {substitutionResult && (
+            <div className="space-y-6">
+              <div>
+                <h3 className="font-semibold text-lg">Original Ingredient: {substitutionResult.original.name}</h3>
+                <p className="text-sm text-muted-foreground">{substitutionResult.original.function}</p>
+                <p className="mt-1">{substitutionResult.original.why_matters}</p>
+              </div>
+              <div className="space-y-4">
+                <h3 className="font-semibold text-lg">Alternatives</h3>
+                {substitutionResult.alternatives.map((alt, index) => (
+                  <Card key={index}>
+                    <CardHeader>
+                      <CardTitle>{alt.name}</CardTitle>
+                      <CardDescription>{alt.function}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2 text-sm">
+                      <p><span className="font-semibold text-green-600">Better:</span> {alt.why_its_better}</p>
+                      <p><span className="font-semibold text-orange-600">Worse:</span> {alt.why_its_worse}</p>
+                      <p><span className="font-semibold text-gray-500">Uncertainty:</span> {alt.uncertainty}</p>
+                      <p><span className="font-semibold">Confidence:</span> {Math.round(alt.confidence * 100)}%</p>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+               <div>
+                <h3 className="font-semibold text-lg">Cross-Ingredient Analysis</h3>
+                <p className="text-sm text-muted-foreground">{substitutionResult.cross_ingredient_analysis}</p>
+              </div>
+              <div>
+                <h3 className="font-semibold text-lg">Best Match for You</h3>
+                <p className="text-sm text-muted-foreground">{substitutionResult.best_match_for_user}</p>
+              </div>
+               <div>
+                <h3 className="font-semibold text-lg">Next Questions</h3>
+                <ul className="list-disc list-inside text-sm text-muted-foreground">
+                  {substitutionResult.next_questions.map((q,i) => <li key={i}>{q}</li>)}
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+
 export default function Home() {
   const [input, setInput] = useState('');
   const [analysis, setAnalysis] = useState<string | null>(null);
@@ -45,6 +123,12 @@ export default function Home() {
   const [sensitivities, setSensitivities] = useState<string[]>(['MSG']);
   const [allergyInput, setAllergyInput] = useState('');
   const [sensitivityInput, setSensitivityInput] = useState('');
+  
+  const [substitutionDialogOpen, setSubstitutionDialogOpen] = useState(false);
+  const [substitutionResult, setSubstitutionResult] = useState<SubstitutionOutput | null>(null);
+  const [substitutionLoading, setSubstitutionLoading] = useState(false);
+  const [substitutionError, setSubstitutionError] = useState<string | null>(null);
+
 
   const triggerAnalysis = useCallback(
     async (text: string, currentAllergies: string[], currentSensitivities: string[]) => {
@@ -111,6 +195,27 @@ export default function Home() {
     setter(prev => prev.filter(i => i !== item));
   };
 
+  const onFindSubstitute = async (ingredientName: string) => {
+    setSubstitutionResult(null);
+    setSubstitutionError(null);
+    setSubstitutionLoading(true);
+    setSubstitutionDialogOpen(true);
+    try {
+      const input: SubstitutionInput = {
+        original_ingredient: ingredientName,
+        reason_for_substitution: 'General query',
+        product_type: 'food'
+      };
+      const result = await suggestIngredientSubstitution(input);
+      setSubstitutionResult(result);
+    } catch (e: any) {
+      console.error("Substitution failed:", e);
+      setSubstitutionError(e.message || "An unknown error occurred.");
+    } finally {
+      setSubstitutionLoading(false);
+    }
+  };
+
 
   useEffect(() => {
     return () => {
@@ -174,7 +279,7 @@ export default function Home() {
                   </div>
                 )}
                  {allergyAnalysis && <AllergyWarning analysis={allergyAnalysis} />}
-                {!loading && analysis && <AnalysisDisplay analysis={analysis} />}
+                {!loading && analysis && <AnalysisDisplay analysis={analysis} onFindSubstitute={onFindSubstitute} />}
                 {!loading && !analysis && (
                   <div className="flex flex-col items-center justify-center h-full text-center">
                     <Bot className="h-12 w-12 text-muted-foreground mb-4" />
@@ -246,6 +351,14 @@ export default function Home() {
             </CardContent>
           </Card>
         </main>
+        
+        <SubstitutionDialog 
+          open={substitutionDialogOpen}
+          setOpen={setSubstitutionDialogOpen}
+          substitutionResult={substitutionResult}
+          loading={substitutionLoading}
+          error={substitutionError}
+        />
       </div>
     </div>
   );

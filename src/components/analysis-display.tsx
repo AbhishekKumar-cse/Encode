@@ -8,7 +8,8 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Info, ShieldAlert, FlaskConical, AlertTriangle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Info, ShieldAlert, FlaskConical, AlertTriangle, Replace } from 'lucide-react';
 
 interface IngredientAnalysis {
   ingredient: string;
@@ -79,7 +80,7 @@ const getIconForTitle = (title: string) => {
   }
 };
 
-export function AnalysisDisplay({ analysis }: { analysis: string }) {
+export function AnalysisDisplay({ analysis, onFindSubstitute }: { analysis: string, onFindSubstitute: (ingredientName: string) => void; }) {
   const parsedData = useMemo(() => parseAnalysis(analysis), [analysis]);
 
   if (!parsedData || parsedData.ingredients.length === 0) {
@@ -99,10 +100,16 @@ export function AnalysisDisplay({ analysis }: { analysis: string }) {
       <Accordion type="multiple" defaultValue={defaultActiveItems} className="w-full">
         {parsedData.ingredients.map(item => (
           <AccordionItem value={item.ingredient} key={item.ingredient}>
-            <AccordionTrigger className="text-lg font-semibold hover:no-underline">
-              {item.ingredient}
+            <AccordionTrigger className="text-lg font-semibold hover:no-underline pr-2">
+              <div className="flex justify-between items-center w-full">
+                <span>{item.ingredient}</span>
+              </div>
             </AccordionTrigger>
             <AccordionContent className="space-y-4 pt-2">
+               <Button variant="outline" size="sm" onClick={() => onFindSubstitute(item.ingredient)} className="ml-auto flex items-center gap-2">
+                <Replace className="h-4 w-4" />
+                Find Substitute
+              </Button>
               {item.sections.map(({ title, content }) => (
                 <div key={title} className="flex flex-col">
                   <h4 className="flex items-center gap-2 font-semibold text-md mb-1">
