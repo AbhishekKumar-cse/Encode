@@ -11,7 +11,7 @@
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
 
-export const PersonalAllergyGuardianInputSchema = z.object({
+const PersonalAllergyGuardianInputSchema = z.object({
   user_allergies: z.array(z.string()).describe('A list of known user allergies.'),
   user_sensitivities: z.array(z.string()).describe('A list of known user sensitivities.'),
   product_ingredients: z.string().describe('The ingredient list of the product being analyzed.'),
@@ -23,7 +23,7 @@ export const PersonalAllergyGuardianInputSchema = z.object({
 });
 export type PersonalAllergyGuardianInput = z.infer<typeof PersonalAllergyGuardianInputSchema>;
 
-export const PersonalAllergyGuardianOutputSchema = z.object({
+const PersonalAllergyGuardianOutputSchema = z.object({
   direct_allergen_matches: z.array(z.object({
     allergen: z.string(),
     ingredient: z.string(),
