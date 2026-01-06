@@ -1,1 +1,6 @@
-// Flows will be imported for their side effects in this file.
+import { config } from 'dotenv';
+config();
+
+import '@/ai/flows/explain-ingredient-reasoning.ts';
+import '@/ai/flows/infer-user-intent.ts';
+import '@/ai/flows/analyze-ingredients-from-text.ts';
