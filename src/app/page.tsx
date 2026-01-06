@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Bean, Bot, Loader2, X, PlusCircle, AlertCircle, Replace } from 'lucide-react';
+import { Bean, Bot, Loader2, X, PlusCircle, AlertCircle, Replace, UserCheck, HeartPulse } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
@@ -12,11 +12,14 @@ import {
   type PersonalAllergyGuardianOutput,
 } from '@/ai/flows/personal-allergy-guardian';
 import { suggestIngredientSubstitution, type SubstitutionInput, type SubstitutionOutput } from '@/ai/flows/substitution-copilot';
+import { inferUserIntent, type InferUserIntentOutput } from '@/ai/flows/infer-user-intent';
+
 import { AnalysisDisplay } from '@/components/analysis-display';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -115,9 +118,13 @@ export default function Home() {
   const [input, setInput] = useState('');
   const [analysis, setAnalysis] = useState<string | null>(null);
   const [allergyAnalysis, setAllergyAnalysis] = useState<PersonalAllergyGuardianOutput | null>(null);
+  const [healthProfile, setHealthProfile] = useState<InferUserIntentOutput | null>(null);
   const [loading, setLoading] = useState(false);
+  const [healthProfileLoading, setHealthProfileLoading] = useState(false);
   const { toast } = useToast();
   const debounceTimeout = useRef<NodeJS.Timeout | null>(null);
+  const healthProfileDebounceTimeout = useRef<NodeJS.Timeout | null>(null);
+  const searchHistory = useRef<string[]>([]);
 
   const [allergies, setAllergies] = useState<string[]>(['soy', 'tree nuts']);
   const [sensitivities, setSensitivities] = useState<string[]>(['MSG']);
@@ -136,6 +143,10 @@ export default function Home() {
         setAnalysis(null);
         setAllergyAnalysis(null);
         return;
+      }
+      
+      if (!searchHistory.current.includes(text)) {
+        searchHistory.current.push(text);
       }
 
       setLoading(true);
@@ -173,6 +184,28 @@ export default function Home() {
     },
     [toast]
   );
+  
+  const triggerHealthProfileAnalysis = useCallback(async () => {
+      if (searchHistory.current.length === 0) {
+        return;
+      }
+      setHealthProfileLoading(true);
+      try {
+        const result = await inferUserIntent({
+          ingredientList: searchHistory.current.join(', '),
+        });
+        setHealthProfile(result);
+      } catch (error) {
+        console.error('Health profile inference failed:', error);
+        toast({
+          variant: 'destructive',
+          title: 'Health Profile Failed',
+          description: 'Could not infer your health profile at this time.',
+        });
+      } finally {
+        setHealthProfileLoading(false);
+      }
+  }, [toast]);
 
   const handleInputChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = event.target.value;
@@ -181,10 +214,17 @@ export default function Home() {
     if (debounceTimeout.current) {
       clearTimeout(debounceTimeout.current);
     }
+    if (healthProfileDebounceTimeout.current) {
+        clearTimeout(healthProfileDebounceTimeout.current);
+    }
 
     debounceTimeout.current = setTimeout(() => {
       triggerAnalysis(text, allergies, sensitivities);
     }, 1500);
+
+    healthProfileDebounceTimeout.current = setTimeout(() => {
+        triggerHealthProfileAnalysis();
+    }, 5000);
   };
   
   const handleListChange = (setter: React.Dispatch<React.SetStateAction<string[]>>, item: string) => {
@@ -221,6 +261,9 @@ export default function Home() {
     return () => {
       if (debounceTimeout.current) {
         clearTimeout(debounceTimeout.current);
+      }
+      if (healthProfileDebounceTimeout.current) {
+        clearTimeout(healthProfileDebounceTimeout.current);
       }
     };
   }, []);
@@ -293,62 +336,116 @@ export default function Home() {
           </div>
           
           <Card className="shadow-lg h-fit">
-            <CardHeader>
-              <CardTitle className="text-xl font-semibold">
-                Personal Allergy Guardian
-              </CardTitle>
-              <CardDescription>
-                Add your allergies and sensitivities to get personalized warnings.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div>
-                <label className="text-sm font-medium" htmlFor="allergies">Allergies</label>
-                <div className="flex gap-2 mt-2">
-                  <Input 
-                    id="allergies" 
-                    value={allergyInput} 
-                    onChange={e => setAllergyInput(e.target.value)} 
-                    placeholder="e.g., peanuts"
-                    onKeyDown={(e) => { if (e.key === 'Enter') { handleListChange(setAllergies, allergyInput); setAllergyInput(''); e.preventDefault(); } }}
-                  />
-                  <Button onClick={() => { handleListChange(setAllergies, allergyInput); setAllergyInput(''); }} disabled={!allergyInput.trim()}><PlusCircle/></Button>
-                </div>
-                <div className="flex flex-wrap gap-2 mt-3">
-                  {allergies.map(item => (
-                    <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1 text-sm">
-                      {item}
-                      <button onClick={() => handleListRemove(setAllergies, item)} className="ml-1 rounded-full hover:bg-muted-foreground/20 p-0.5">
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-sm font-medium" htmlFor="sensitivities">Sensitivities</label>
-                <div className="flex gap-2 mt-2">
-                  <Input 
-                    id="sensitivities" 
-                    value={sensitivityInput} 
-                    onChange={e => setSensitivityInput(e.target.value)} 
-                    placeholder="e.g., gluten"
-                    onKeyDown={(e) => { if (e.key === 'Enter') { handleListChange(setSensitivities, sensitivityInput); setSensitivityInput(''); e.preventDefault(); } }}
-                    />
-                  <Button onClick={() => { handleListChange(setSensitivities, sensitivityInput); setSensitivityInput(''); }} disabled={!sensitivityInput.trim()}><PlusCircle/></Button>
-                </div>
-                 <div className="flex flex-wrap gap-2 mt-3">
-                  {sensitivities.map(item => (
-                    <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1 text-sm">
-                      {item}
-                      <button onClick={() => handleListRemove(setSensitivities, item)} className="ml-1 rounded-full hover:bg-muted-foreground/20 p-0.5">
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
+            <Tabs defaultValue="allergies" className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="allergies"><UserCheck className="w-4 h-4 mr-2"/>Allergy Guardian</TabsTrigger>
+                <TabsTrigger value="profile"><HeartPulse className="w-4 h-4 mr-2"/>Health Profile</TabsTrigger>
+              </TabsList>
+              <TabsContent value="allergies">
+                <CardHeader>
+                  <CardTitle className="text-xl font-semibold">
+                    Personal Allergy Guardian
+                  </CardTitle>
+                  <CardDescription>
+                    Add your allergies and sensitivities to get personalized warnings.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <div>
+                    <label className="text-sm font-medium" htmlFor="allergies">Allergies</label>
+                    <div className="flex gap-2 mt-2">
+                      <Input 
+                        id="allergies" 
+                        value={allergyInput} 
+                        onChange={e => setAllergyInput(e.target.value)} 
+                        placeholder="e.g., peanuts"
+                        onKeyDown={(e) => { if (e.key === 'Enter') { handleListChange(setAllergies, allergyInput); setAllergyInput(''); e.preventDefault(); } }}
+                      />
+                      <Button onClick={() => { handleListChange(setAllergies, allergyInput); setAllergyInput(''); }} disabled={!allergyInput.trim()}><PlusCircle/></Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {allergies.map(item => (
+                        <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1 text-sm">
+                          {item}
+                          <button onClick={() => handleListRemove(setAllergies, item)} className="ml-1 rounded-full hover:bg-muted-foreground/20 p-0.5">
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium" htmlFor="sensitivities">Sensitivities</label>
+                    <div className="flex gap-2 mt-2">
+                      <Input 
+                        id="sensitivities" 
+                        value={sensitivityInput} 
+                        onChange={e => setSensitivityInput(e.target.value)} 
+                        placeholder="e.g., gluten"
+                        onKeyDown={(e) => { if (e.key === 'Enter') { handleListChange(setSensitivities, sensitivityInput); setSensitivityInput(''); e.preventDefault(); } }}
+                        />
+                      <Button onClick={() => { handleListChange(setSensitivities, sensitivityInput); setSensitivityInput(''); }} disabled={!sensitivityInput.trim()}><PlusCircle/></Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {sensitivities.map(item => (
+                        <Badge key={item} variant="secondary" className="pl-3 pr-1 py-1 text-sm">
+                          {item}
+                          <button onClick={() => handleListRemove(setSensitivities, item)} className="ml-1 rounded-full hover:bg-muted-foreground/20 p-0.5">
+                            <X className="h-3 w-3" />
+                          </button>
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                </CardContent>
+              </TabsContent>
+               <TabsContent value="profile">
+                <CardHeader>
+                  <CardTitle className="text-xl font-semibold">Inferred Health Profile</CardTitle>
+                  <CardDescription>
+                    Based on your searches, here's what the AI thinks you care about. This profile helps personalize your results.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {healthProfileLoading && (
+                    <div className="flex items-center justify-center py-8">
+                        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                    </div>
+                  )}
+                  {!healthProfileLoading && !healthProfile && (
+                     <div className="flex flex-col items-center justify-center h-full text-center p-4 rounded-lg bg-muted/50">
+                        <Bot className="h-10 w-10 text-muted-foreground mb-3" />
+                        <p className="text-sm text-muted-foreground">Search for some ingredients to generate your health profile.</p>
+                    </div>
+                  )}
+                  {healthProfile && (
+                    <>
+                    <div>
+                      <h4 className="font-semibold mb-2">Inferred Dietary Preferences</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {healthProfile.dietaryPreferences.map(p => <Badge key={p} variant="outline">{p}</Badge>)}
+                        {healthProfile.dietaryPreferences.length === 0 && <p className="text-sm text-muted-foreground">No specific preferences inferred yet.</p>}
+                      </div>
+                    </div>
+                     <div>
+                      <h4 className="font-semibold mb-2">Inferred Health Concerns</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {healthProfile.healthConcerns.map(p => <Badge key={p} variant="outline">{p}</Badge>)}
+                         {healthProfile.healthConcerns.length === 0 && <p className="text-sm text-muted-foreground">No specific concerns inferred yet.</p>}
+                      </div>
+                    </div>
+                    <Card className="bg-secondary/50">
+                        <CardContent className="p-4">
+                            <p className="text-sm font-medium">Reasoning</p>
+                            <p className="text-sm text-secondary-foreground mt-1">{healthProfile.reasoning}</p>
+                            <p className="text-sm font-semibold mt-3">Confidence: <span className="text-primary">{Math.round(healthProfile.confidence * 100)}%</span></p>
+                        </CardContent>
+                    </Card>
+                    </>
+                  )}
+                </CardContent>
+              </TabsContent>
+            </Tabs>
           </Card>
         </main>
         
